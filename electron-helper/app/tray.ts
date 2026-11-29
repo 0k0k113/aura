@@ -15,6 +15,20 @@ export interface TrayPresence {
 }
 import { collectResourceMetrics } from './metrics'
 
+/**
+ * The updater's line in the menu (app/updater.ts): "Restart to update to vX"
+ * while an update waits, "Download aura vX" for a copy that cannot update
+ * itself, and a greyed line while one downloads or goes in. Nothing at all
+ * otherwise. Structural, so tests can hand in a fake.
+ */
+export interface TrayUpdates {
+  item(): { label: string; action: 'restart' | 'download' | null } | null
+  act(action: 'restart' | 'download'): void
+  /** Called on every change of the item; returns the unsubscribe. */
+  subscribe(listener: () => void): () => void
+  diagnostics(): unknown
+}
+
 function resolveFirstExisting(paths: string[]): string | null {
   for (const p of paths) {
     try {
@@ -161,7 +175,8 @@ export function createTray(
       window.show()
       window.focus()
     }
-  }
+  },
+  updates?: TrayUpdates,
 ): Tray {
   let icon: Electron.NativeImage
 
@@ -196,9 +211,33 @@ export function createTray(
     return 'Discord: active'
   }
 
-  const buildMenu = () => Menu.buildFromTemplate([
+  const updateItem = () => {
+    try {
+      return updates?.item() ?? null
+    } catch {
+      return null
+    }
+  }
+
+  // What the menu shows: redrawn only when this changes (see the timer below).
+  const menuKey = () => `${describeStatus()}|${updateItem()?.label ?? ''}`
+
+  const buildMenu = () => {
+    const update = updateItem()
+    return Menu.buildFromTemplate([
     { label: 'aura', enabled: false },
     { label: describeStatus(), enabled: false },
+    ...(update
+      ? [
+          {
+            label: update.label,
+            enabled: update.action !== null,
+            click: () => {
+              if (update.action) updates?.act(update.action)
+            },
+          },
+        ]
+      : []),
     {
       label: 'Copy diagnostics',
       click: () => {
@@ -209,6 +248,8 @@ export function createTray(
           // CPU and memory per process, with uptime. A slowdown report is
           // otherwise unfalsifiable once the app has been quit.
           resources: collectResourceMetrics(),
+          // What the updater did last, and why (no secrets: versions, states, reasons).
+          update: updates ? updates.diagnostics() : null,
         }
         clipboard.writeText(JSON.stringify(report, null, 2))
         new Notification({
@@ -292,10 +333,21 @@ export function createTray(
     { type: 'separator' },
     { label: 'Quit', role: 'quit' }
   ])
+  }
 
+  let lastMenuKey = menuKey()
   lastStatus = describeStatus()
   tray.setContextMenu(buildMenu())
   tray.setToolTip(`aura — ${lastStatus}`)
+
+  // An update's line comes and goes at once, not at the next five-second tick.
+  updates?.subscribe(() => {
+    if (tray.isDestroyed()) return
+    const key = menuKey()
+    if (key === lastMenuKey) return
+    lastMenuKey = key
+    tray.setContextMenu(buildMenu())
+  })
 
   // Keep the status line honest — but ONLY redraw when it actually changed.
   //
@@ -319,10 +371,14 @@ export function createTray(
     }
     try {
       const status = describeStatus()
-      if (status === lastStatus) return
-      lastStatus = status
+      const key = menuKey()
+      if (key === lastMenuKey) return
+      lastMenuKey = key
       tray.setContextMenu(buildMenu())
-      tray.setToolTip(`aura — ${status}`)
+      if (status !== lastStatus) {
+        lastStatus = status
+        tray.setToolTip(`aura — ${status}`)
+      }
     } catch {
       clearInterval(statusTimer)
     }

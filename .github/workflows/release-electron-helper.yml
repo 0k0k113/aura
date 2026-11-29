@@ -246,6 +246,27 @@ jobs:
         working-directory: .
         run: ls -la artifacts
 
+      # aura updates itself from 1.0.16 (electron-helper/app/updater.ts), and it
+      # installs nothing it cannot verify: this writes aura-update.json (every
+      # file's size and sha512) and signs it with the Ed25519 key in the
+      # AURA_UPDATE_SIGNING_KEY secret, into artifacts/, so both are uploaded
+      # with the rest below. The script refuses to sign unless that key's
+      # public half is the one compiled into the app (AURA_UPDATE_PUBLIC_KEY_PEM
+      # in app/updateCore.ts), so a release can never ship a manifest its own
+      # app would reject. Node's own crypto, no npm install.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Sign the update manifest
+        working-directory: .
+        env:
+          AURA_UPDATE_SIGNING_KEY: ${{ secrets.AURA_UPDATE_SIGNING_KEY }}
+          TAG: ${{ steps.tag.outputs.name }}
+        run: |
+          VERSION="${TAG#v}"
+          node electron-helper/scripts/write-update-manifest.js --dir artifacts --version "$VERSION"
+
       - name: Publish
         working-directory: .
         env:

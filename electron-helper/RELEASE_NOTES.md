@@ -2,7 +2,30 @@ Discord Rich Presence for **unreleased.world**. Install it, leave it running,
 and whatever you play on the site shows up on your Discord profile — cover art,
 track, artist, elapsed time. Nothing shows while you're paused.
 
-## What's new in 1.0.15
+## What's new in 1.0.16
+
+**aura updates itself.** From this version on, aura looks for a new version
+a minute or two after you open it and every few hours while it runs. When
+there is one, it downloads it in the background, checks it's the real thing
+(signed by unreleased.world's release process, every file's size and
+fingerprint matching), and asks you once: **Update ready: restart to
+update**. Restart and you're on the new version. Quit instead and it updates
+as it closes. Until then, the menu bar (or tray) menu keeps a "Restart to
+update" item.
+
+**This is the last time you update by hand.** Install 1.0.16 over your old
+aura the same way you installed it (below); your settings and sign-in are
+kept. After that, new versions arrive on their own.
+
+- **Mac:** it replaces aura wherever it lives (usually Applications) and
+  reopens it. If aura runs from the disk image or from a folder it can't
+  write to, it tells you about the new version instead, with a button to
+  the download page.
+- **Windows:** it runs the new installer silently and reopens aura.
+- **Linux:** the AppImage replaces itself. The .deb and .zip can't, so aura
+  tells you when a new version is out and opens the download page.
+
+## In 1.0.15
 
 **Videos play in the app.** YouTube videos on an artist's Media tab, and the
 ones people send in chat, now play inside aura the same as in a browser,

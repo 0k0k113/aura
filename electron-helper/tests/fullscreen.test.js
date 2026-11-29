@@ -406,7 +406,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 5))
 test('the preload exposes unrlWindow with the full-screen trio, next to the bridges it had (1.0.13 adds the title bar: tests/titleBar.test.js)', () => {
   const p = loadPreload('https://unreleased.world')
   try {
-    assert.deepEqual(Object.keys(p.exposed).sort(), ['unrlAuth', 'unrlPresence', 'unrlWindow'])
+    assert.deepEqual(Object.keys(p.exposed).sort(), ['unrlAuth', 'unrlPresence', 'unrlUpdate', 'unrlWindow'])
     for (const key of ['exitFullScreen', 'isFullScreen', 'onFullScreenChange', 'version']) assert.ok(key in p.api, key)
     assert.equal(p.api.version, 2)
   } finally {
@@ -622,7 +622,7 @@ test('a preload that cannot watch the cursor still loads, and never says true', 
   try {
     delete require.cache[require.resolve('../dist/preload')]
     require('../dist/preload')
-    assert.deepEqual(Object.keys(exposed).sort(), ['unrlAuth', 'unrlPresence', 'unrlWindow'])
+    assert.deepEqual(Object.keys(exposed).sort(), ['unrlAuth', 'unrlPresence', 'unrlUpdate', 'unrlWindow'])
     ;(listeners[FULL_SCREEN_CHANGED] || []).forEach((l) => l({}, true))
     assert.deepEqual(sent, [])
   } finally {
