@@ -13,7 +13,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 
-const { buildContentSecurityPolicy, cspSources, TURNSTILE_ORIGIN } = require('../dist/csp')
+const { buildContentSecurityPolicy, cspSources, EMBED_PLAYER_ORIGINS, TURNSTILE_ORIGIN } = require('../dist/csp')
 const { buildAllowedOrigins } = require('../dist/origins')
 
 const PRODUCTION = buildAllowedOrigins('https://unreleased.world')
@@ -49,7 +49,7 @@ test('the policy, exactly', () => {
     buildContentSecurityPolicy(PRODUCTION),
     `default-src 'self' ${SITE}; ` +
       `script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: ${SITE} https://challenges.cloudflare.com; ` +
-      `frame-src 'self' ${SITE} https://challenges.cloudflare.com; ` +
+      `frame-src 'self' ${SITE} https://challenges.cloudflare.com https://www.youtube-nocookie.com https://player.vimeo.com; ` +
       `worker-src 'self' blob:; ` +
       `style-src 'self' 'unsafe-inline' ${SITE}; ` +
       `img-src 'self' data: https: blob:; ` +
@@ -76,12 +76,22 @@ test('Cloudflare is named in script-src and frame-src and nowhere else', () => {
   }
 })
 
-test('frames get exactly what they had before (default-src) plus Cloudflare', () => {
+test('frames get exactly what they had before (default-src) plus Cloudflare and the two video players', () => {
   // 1.0.4 had no frame-src, so frames fell back to default-src. Dropping 'self'
   // or the site here would break same-origin iframes; anything more is broader
-  // than Turnstile needs.
+  // than Turnstile and the site's video players need.
   const policy = directives(buildContentSecurityPolicy(PRODUCTION))
-  assert.deepEqual(policy.get('frame-src'), [...policy.get('default-src'), TURNSTILE_ORIGIN])
+  assert.deepEqual(policy.get('frame-src'), [...policy.get('default-src'), TURNSTILE_ORIGIN, ...EMBED_PLAYER_ORIGINS])
+})
+
+test("the site's video players may be framed, and nothing else of theirs is allowed (1.0.15)", () => {
+  // Up to 1.0.14 the Media tab's YouTube player showed "This content is blocked" in the app.
+  assert.deepEqual([...EMBED_PLAYER_ORIGINS], ['https://www.youtube-nocookie.com', 'https://player.vimeo.com'])
+  const policy = directives(buildContentSecurityPolicy(PRODUCTION))
+  for (const [name, sources] of policy) {
+    const named = sources.some((s) => /youtube|vimeo/.test(s))
+    assert.equal(named, name === 'frame-src', `${name}: ${sources.join(' ')}`)
+  }
 })
 
 test('every other directive is byte-for-byte what 1.0.4 shipped', () => {

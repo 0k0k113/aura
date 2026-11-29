@@ -2,7 +2,13 @@ Discord Rich Presence for **unreleased.world**. Install it, leave it running,
 and whatever you play on the site shows up on your Discord profile — cover art,
 track, artist, elapsed time. Nothing shows while you're paused.
 
-## What's new in 1.0.14
+## What's new in 1.0.15
+
+**Videos play in the app.** YouTube videos on an artist's Media tab, and the
+ones people send in chat, now play inside aura the same as in a browser,
+instead of showing a grey "This content is blocked" box.
+
+## In 1.0.14
 
 **Esc clears the box you're typing in before it leaves full screen.** In
 full screen, Esc in a box you're typing in (the player's Search, a chat

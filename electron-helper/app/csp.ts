@@ -39,6 +39,18 @@
 export const TURNSTILE_ORIGIN = 'https://challenges.cloudflare.com'
 
 /**
+ * The video players the site embeds (1.0.15, 2026-11-28; the owner: "the media
+ * tab on artist pages, the youtube embedded player doesnt work"): YouTube's
+ * privacy-enhanced player, which the Media tab and chat's YouTube cards draw,
+ * and Vimeo's. Exactly the frame-src the site's own policy names besides
+ * Cloudflare (next.config.mjs). Up to 1.0.14 frame-src named neither, so in the
+ * app every video frame was refused and showed Chromium's grey "This content is
+ * blocked" box, while the same page played in a browser. Frames only: their
+ * scripts run inside their own frame, so script-src names neither.
+ */
+export const EMBED_PLAYER_ORIGINS = ['https://www.youtube-nocookie.com', 'https://player.vimeo.com'] as const
+
+/**
  * The site's origins as CSP sources: each allowed origin, and its www. twin.
  *
  * Apex and www must both be listed: the site may redirect between them, and a
@@ -62,7 +74,7 @@ export function buildContentSecurityPolicy(allowedOrigins: string[]): string {
     `default-src 'self' ${site}; ` +
     `script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: ${site} ${TURNSTILE_ORIGIN}; ` +
     // Before 1.0.5 frames fell back to default-src. Same sources, plus Turnstile's iframe.
-    `frame-src 'self' ${site} ${TURNSTILE_ORIGIN}; ` +
+    `frame-src 'self' ${site} ${TURNSTILE_ORIGIN} ${EMBED_PLAYER_ORIGINS.join(' ')}; ` +
     // Supabase realtime drives its keep-alive ping from a Web Worker
     // spawned off a blob URL. Without this the construction is refused,
     // and realtime-js answers a failed worker by disconnecting outright —
