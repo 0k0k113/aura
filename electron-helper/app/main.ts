@@ -20,7 +20,8 @@ function loadEnvironment(): void {
 
 loadEnvironment()
 
-import { app, BrowserWindow, ipcMain, shell, Notification, nativeTheme } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, shell, Notification, nativeTheme, type MessageBoxOptions } from 'electron'
+import { spawn } from 'child_process'
 import { DiscordRpcPool } from './rpcPool'
 import { loadFlavorPrefs, saveFlavorPrefs, isFlavor } from './clientPrefs'
 import { collectResourceMetrics } from './metrics'
@@ -51,6 +52,9 @@ import {
   type AuthHandoff,
 } from './deepLink'
 import { z } from 'zod'
+import { AURA_UPDATE_PUBLIC_KEY_PEM } from './updateCore'
+import { runFile } from './updateApply'
+import { Updater } from './updater'
 
 const START_URL = process.env.ELECTRON_APP_URL || 'https://unreleased.world'
 
@@ -64,6 +68,8 @@ let fullScreenExit: FullScreenExit | null = null
 // The window's buttons in the site's top bar, for the current window (app/titleBar.ts).
 let titleBar: TitleBar | null = null
 let rpc: DiscordRpcPool | null = null
+// aura updating itself (app/updater.ts). Null until the app is ready, and if it could not start.
+let updater: Updater | null = null
 
 // A sign-in the browser handed back (app/deepLink.ts), held until the page
 // takes it through 'auth:take-handoff'. Pull, not push: the link can arrive
@@ -653,6 +659,22 @@ function setupIPC(): void {
     return titleBar ? titleBar.setTheme(theme, protocol) : false
   })
 
+  // Updates (app/updater.ts): the page may only ask what the state is, ask for
+  // a check, and ask for the restart into a ready update. It hands nothing in:
+  // no URL, no version, no file. Only the main window's own page, on an
+  // allowed origin; anything else gets null or false.
+  const isUpdateCaller = (event: Electron.IpcMainInvokeEvent): boolean =>
+    !!mainWindow &&
+    !mainWindow.isDestroyed() &&
+    event.sender === mainWindow.webContents &&
+    isOriginAllowed(event.senderFrame?.url, ALLOWED_ORIGINS)
+
+  ipcMain.handle('update:get-state', (event) => (isUpdateCaller(event) && updater ? updater.getState() : null))
+
+  ipcMain.handle('update:check', async (event) => (isUpdateCaller(event) && updater ? await updater.checkNow() : null))
+
+  ipcMain.handle('update:restart', (event) => (isUpdateCaller(event) && updater ? updater.restartToUpdate() : false))
+
   ipcMain.handle('presence:ping', () => {
     return {
       // Kept for compatibility with older web builds.
@@ -748,6 +770,76 @@ function setupIPC(): void {
   })
 }
 
+// aura updating itself (app/updater.ts). Everything it trusts is fixed in
+// app/updateCore.ts; this only hands it the app's facts and the two questions
+// it may ask (one dialog per version per launch). In a try: an updater that
+// cannot start must never stop the app from starting. (Line comments on
+// purpose: the tests strip block comments with a regex, and the media URL
+// pattern in createWindow would pair with a block comment's end down here.)
+function startUpdater(): void {
+  try {
+    const ask = async (options: MessageBoxOptions): Promise<number> => {
+      const window = mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() ? mainWindow : null
+      const result = window ? await dialog.showMessageBox(window, options) : await dialog.showMessageBox(options)
+      return result.response
+    }
+    updater = new Updater({
+      currentVersion: app.getVersion(),
+      platform: process.platform,
+      arch: process.arch,
+      // The only environment it reads: where an AppImage runs from, a portable
+      // Windows copy, and the off switch.
+      env: {
+        APPIMAGE: process.env.APPIMAGE,
+        PORTABLE_EXECUTABLE_FILE: process.env.PORTABLE_EXECUTABLE_FILE,
+        AURA_DISABLE_UPDATES: process.env.AURA_DISABLE_UPDATES,
+      },
+      isPackaged: app.isPackaged,
+      pid: process.pid,
+      exePath: app.getPath('exe'),
+      userDataDir: app.getPath('userData'),
+      publicKeyPem: AURA_UPDATE_PUBLIC_KEY_PEM,
+      system: {
+        spawn: (file, args, options) => spawn(file, args, options),
+        quit: () => app.quit(),
+        relaunch: (options) => app.relaunch(options),
+        openExternal: (url) => {
+          void shell.openExternal(url)
+        },
+        run: runFile,
+      },
+      ui: {
+        askToRestart: async (version) =>
+          (await ask({
+            type: 'info',
+            title: 'aura',
+            message: 'Update ready: restart to update',
+            detail: `aura ${version} is downloaded. Restart aura to finish updating. If you quit instead, it updates as it closes.`,
+            buttons: ['Restart to update', 'Later'],
+            defaultId: 0,
+            cancelId: 1,
+            noLink: true,
+          })) === 0,
+        askToDownload: async (version, reason) =>
+          (await ask({
+            type: 'info',
+            title: 'aura',
+            message: `aura ${version} is out`,
+            detail: `This copy of aura can't update itself (${reason}). Download the new version from the release page.`,
+            buttons: ['Open the download page', 'Later'],
+            defaultId: 0,
+            cancelId: 1,
+            noLink: true,
+          })) === 0,
+      },
+    })
+    updater.start()
+  } catch (error) {
+    updater = null
+    console.error('[Update] The updater could not start; this launch will not update itself:', error)
+  }
+}
+
 function initializeRPC(): void {
   const clientId = process.env.DISCORD_CLIENT_ID
   const hasClientId = !!clientId
@@ -801,16 +893,30 @@ if (!gotTheLock) {
     createWindow()
     initializeRPC()
     setupIPC()
+    startUpdater()
 
-    createTray(() => mainWindow, rpc, () => {
-      if (!mainWindow || mainWindow.isDestroyed()) {
-        createWindow()
-        return
-      }
-      if (mainWindow.isMinimized()) mainWindow.restore()
-      mainWindow.show()
-      mainWindow.focus()
-    })
+    const liveUpdater = updater
+    createTray(
+      () => mainWindow,
+      rpc,
+      () => {
+        if (!mainWindow || mainWindow.isDestroyed()) {
+          createWindow()
+          return
+        }
+        if (mainWindow.isMinimized()) mainWindow.restore()
+        mainWindow.show()
+        mainWindow.focus()
+      },
+      liveUpdater
+        ? {
+            item: () => liveUpdater.trayItem(),
+            act: (action) => liveUpdater.trayAction(action),
+            subscribe: (listener) => liveUpdater.onChange(listener),
+            diagnostics: () => liveUpdater.diagnostics(),
+          }
+        : undefined,
+    )
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) {
@@ -832,6 +938,17 @@ if (!gotTheLock) {
     if (rpc) {
       rpc.clearActivity()
       rpc.destroy()
+    }
+  })
+
+  // A ready update the person did not restart for goes in as aura closes
+  // (app/updater.ts), without reopening it. Synchronous: it only starts the
+  // helper or the installer, which wait for this process to exit.
+  app.on('will-quit', () => {
+    try {
+      updater?.applyOnQuit()
+    } catch (error) {
+      console.error('[Update] Applying on quit failed:', error)
     }
   })
 }

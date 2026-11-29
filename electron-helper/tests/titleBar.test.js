@@ -428,7 +428,7 @@ const frame = () => new Promise((r) => setTimeout(r, 40))
 test('unrlWindow 2: the full-screen trio plus platform, getTitleBar, onTitleBarChange and setTitleBarTheme, nothing else', () => {
   const p = loadPreload()
   try {
-    assert.deepEqual(Object.keys(p.exposed).sort(), ['unrlAuth', 'unrlPresence', 'unrlWindow'])
+    assert.deepEqual(Object.keys(p.exposed).sort(), ['unrlAuth', 'unrlPresence', 'unrlUpdate', 'unrlWindow'])
     assert.deepEqual(Object.keys(p.api).sort(), [
       'exitFullScreen',
       'getTitleBar',

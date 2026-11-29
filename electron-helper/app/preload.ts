@@ -679,6 +679,73 @@ const unrlWindowAPI = {
 contextBridge.exposeInMainWorld('unrlWindow', unrlWindowAPI)
 
 // ---------------------------------------------------------------------------
+// aura updating itself (1.0.16+; app/updater.ts tells the story).
+//
+// The site can ask three things and hand in nothing: the state ('idle',
+// 'checking', 'downloading', 'ready', 'available', 'applying', 'error' or
+// 'disabled', with the running version and the newer one), a check now (main
+// ignores it within ten minutes of the last), and the restart into an update
+// that is ready. Where an update comes from and what is installed is never
+// the page's to say. Its presence is how the site tells a copy that updates
+// itself from 1.0.15 and older (components/desktop/AuraUpdatePrompt.tsx).
+// ---------------------------------------------------------------------------
+
+const UPDATE_STATUSES = new Set(['disabled', 'idle', 'checking', 'downloading', 'ready', 'available', 'applying', 'error'])
+
+interface UpdateState {
+  status: string
+  current: string
+  version: string | null
+}
+
+function readUpdateState(value: unknown): UpdateState | null {
+  if (!value || typeof value !== 'object') return null
+  const v = value as { status?: unknown; current?: unknown; version?: unknown }
+  if (typeof v.status !== 'string' || !UPDATE_STATUSES.has(v.status) || typeof v.current !== 'string') return null
+  return { status: v.status, current: v.current, version: typeof v.version === 'string' ? v.version : null }
+}
+
+const unrlUpdateAPI = {
+  /** 1: getState, check and restart exist, and this app installs its own updates. */
+  version: 1,
+
+  /** The updater's state now; null when this page may not ask. */
+  getState: async (): Promise<UpdateState | null> => {
+    try {
+      if (!isCurrentOriginAllowed()) return null
+      return readUpdateState(await ipcRenderer.invoke('update:get-state'))
+    } catch (error) {
+      console.error('[Update] Could not read the update state:', error)
+      return null
+    }
+  },
+
+  /** Looks for an update now (at most once every ten minutes; otherwise just the state). */
+  check: async (): Promise<UpdateState | null> => {
+    try {
+      if (!isCurrentOriginAllowed()) return null
+      return readUpdateState(await ipcRenderer.invoke('update:check'))
+    } catch (error) {
+      console.error('[Update] Could not check for an update:', error)
+      return null
+    }
+  },
+
+  /** Restarts into the update that is ready. False when none is. */
+  restart: async (): Promise<boolean> => {
+    try {
+      if (!isCurrentOriginAllowed()) return false
+      return (await ipcRenderer.invoke('update:restart')) === true
+    } catch (error) {
+      console.error('[Update] Could not restart to update:', error)
+      return false
+    }
+  },
+}
+
+contextBridge.exposeInMainWorld('unrlUpdate', unrlUpdateAPI)
+
+// ---------------------------------------------------------------------------
 // Esc in a text field, in full screen (1.0.14; app/fullscreen.ts tells the
 // story). Main takes a plain Esc while the window is full screen, to leave it;
 // while a text field has the cursor, that Esc is the field's instead (the full
@@ -775,5 +842,6 @@ declare global {
     unrlPresence: typeof unrlPresenceAPI
     unrlAuth: typeof unrlAuthAPI
     unrlWindow: typeof unrlWindowAPI
+    unrlUpdate: typeof unrlUpdateAPI
   }
 }

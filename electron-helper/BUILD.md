@@ -118,6 +118,40 @@ git push && git push --tags
 
 `workflow_dispatch` accepts a tag name if you'd rather trigger it by hand.
 
+## Signing updates
+
+From 1.0.16 aura updates itself (`app/updater.ts`), and it installs only what
+the release workflow signed. The publish job runs
+`scripts/write-update-manifest.js`, which writes `aura-update.json` (every
+release file's size and sha512) and `aura-update.json.sig` (an Ed25519
+signature of it) and uploads both with the release. The app verifies the
+signature with the public key compiled into `app/updateCore.ts`
+(`AURA_UPDATE_PUBLIC_KEY_PEM`), then each download against the manifest.
+
+One key pair, made once, on a trusted machine (Node's own crypto; macOS's
+LibreSSL `openssl` may not make Ed25519 keys):
+
+```bash
+node -e "const c=require('crypto'),fs=require('fs');const k=c.generateKeyPairSync('ed25519');fs.writeFileSync('aura-update-signing.pem',k.privateKey.export({type:'pkcs8',format:'pem'}),{mode:0o600});fs.writeFileSync('aura-update-public.pem',k.publicKey.export({type:'spki',format:'pem'}))"
+gh secret set AURA_UPDATE_SIGNING_KEY -R 0k0k113/aura < aura-update-signing.pem
+```
+
+- `aura-update-signing.pem` (private) goes into the repository secret
+  `AURA_UPDATE_SIGNING_KEY` (the `gh` line above), then gets stored offline.
+  Anyone with it can ship an update every aura installs.
+- `aura-update-public.pem` replaces the placeholder value of
+  `AURA_UPDATE_PUBLIC_KEY_PEM` in `app/updateCore.ts`.
+
+The publish job refuses to sign (and so to publish) when the secret is
+missing or its public half is not the one compiled into the app, so a release
+can never ship a manifest its own app would reject. A build still carrying the
+placeholder never updates itself.
+
+There is no key rotation: every install verifies with the key it was built
+with, and the publish job signs only with the key compiled into the build it
+publishes. Replacing the key (lost or leaked) means everyone installs one
+update by hand again, so keep the private key somewhere safe.
+
 ## Environment variables
 
 `.env` in `electron-helper/` (gitignored; CI writes it from the
@@ -135,6 +169,7 @@ Optional, for development:
 | `UNRL_PRESENCE_LOG=1` | Log each Discord activity payload |
 | `UNRL_PRESENCE_DEBUG=1` | Log preload normalization |
 | `MEDIA_DEBUG=1` | Log Range headers on media requests |
+| `AURA_DISABLE_UPDATES=1` | The packaged app never looks for, downloads or installs updates |
 
 ## Troubleshooting
 
