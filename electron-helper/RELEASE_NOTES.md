@@ -2,7 +2,20 @@ Discord Rich Presence for **unreleased.world**. Install it, leave it running,
 and whatever you play on the site shows up on your Discord profile — cover art,
 track, artist, elapsed time. Nothing shows while you're paused.
 
-## What's new in 1.0.16
+## What's new in 1.0.17
+
+**Play, pause and skip from the taskbar (Windows).** Hover over aura in the
+taskbar and the little preview window now has previous, play/pause and skip
+buttons under it, like Spotify's. Go back a song, pause, or skip without
+opening the window. They show up once something is in the player, the middle
+one flips between play and pause with the music, and previous and skip go
+grey when they can't do anything (a 30-second preview, a shared link, or
+listening along when the host has skipping off). Previous works like the
+one in the app: past a few seconds in it starts the song over.
+
+You get this one on its own: aura updates itself since 1.0.16.
+
+## In 1.0.16
 
 **aura updates itself.** From this version on, aura looks for a new version
 a minute or two after you open it and every few hours while it runs. When

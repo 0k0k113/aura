@@ -403,10 +403,13 @@ function loadPreload(origin) {
 /** Lets the preload's deferred checks (after a focusout, after an Esc) run. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5))
 
+/** Every bridge the preload exposes here: unrlMedia (1.0.17, the taskbar's media buttons) only on Windows (tests/thumbar.test.js). */
+const BRIDGES = ['unrlAuth', ...(process.platform === 'win32' ? ['unrlMedia'] : []), 'unrlPresence', 'unrlUpdate', 'unrlWindow']
+
 test('the preload exposes unrlWindow with the full-screen trio, next to the bridges it had (1.0.13 adds the title bar: tests/titleBar.test.js)', () => {
   const p = loadPreload('https://unreleased.world')
   try {
-    assert.deepEqual(Object.keys(p.exposed).sort(), ['unrlAuth', 'unrlPresence', 'unrlUpdate', 'unrlWindow'])
+    assert.deepEqual(Object.keys(p.exposed).sort(), BRIDGES)
     for (const key of ['exitFullScreen', 'isFullScreen', 'onFullScreenChange', 'version']) assert.ok(key in p.api, key)
     assert.equal(p.api.version, 2)
   } finally {
@@ -622,7 +625,7 @@ test('a preload that cannot watch the cursor still loads, and never says true', 
   try {
     delete require.cache[require.resolve('../dist/preload')]
     require('../dist/preload')
-    assert.deepEqual(Object.keys(exposed).sort(), ['unrlAuth', 'unrlPresence', 'unrlUpdate', 'unrlWindow'])
+    assert.deepEqual(Object.keys(exposed).sort(), BRIDGES)
     ;(listeners[FULL_SCREEN_CHANGED] || []).forEach((l) => l({}, true))
     assert.deepEqual(sent, [])
   } finally {
