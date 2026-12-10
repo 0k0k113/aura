@@ -20,8 +20,8 @@ function loadEnvironment(): void {
 
 loadEnvironment()
 
-import { app, BrowserWindow, dialog, ipcMain, shell, Notification, nativeTheme, type MessageBoxOptions } from 'electron'
-import { spawn } from 'child_process'
+import { app, BrowserWindow, dialog, ipcMain, shell, Notification, nativeImage, nativeTheme, screen, type MessageBoxOptions } from 'electron'
+import { execFile, spawn } from 'child_process'
 import { DiscordRpcPool } from './rpcPool'
 import { loadFlavorPrefs, saveFlavorPrefs, isFlavor } from './clientPrefs'
 import { collectResourceMetrics } from './metrics'
@@ -55,6 +55,7 @@ import { z } from 'zod'
 import { AURA_UPDATE_PUBLIC_KEY_PEM } from './updateCore'
 import { runFile } from './updateApply'
 import { Updater } from './updater'
+import { MEDIA_STATE, attachThumbar, parseMediaState, watchTaskbar, type Thumbar, type TaskbarWatch } from './thumbar'
 
 const START_URL = process.env.ELECTRON_APP_URL || 'https://unreleased.world'
 
@@ -67,6 +68,10 @@ let mainWindow: BrowserWindow | null = null
 let fullScreenExit: FullScreenExit | null = null
 // The window's buttons in the site's top bar, for the current window (app/titleBar.ts).
 let titleBar: TitleBar | null = null
+// Previous, Play/Pause and Next in the taskbar preview, for the current window, on Windows (app/thumbar.ts).
+let thumbar: Thumbar | null = null
+// The taskbar's colours, which the buttons' glyphs are drawn for (app/thumbar.ts). Null until the app is ready.
+let taskbar: TaskbarWatch | null = null
 let rpc: DiscordRpcPool | null = null
 // aura updating itself (app/updater.ts). Null until the app is ready, and if it could not start.
 let updater: Updater | null = null
@@ -320,6 +325,22 @@ function createWindow(): void {
     console.error('[Main] Failed to wire the title bar; continuing without it:', error)
   }
 
+  // Previous, Play/Pause and Next under the window's preview in the taskbar,
+  // on Windows (app/thumbar.ts): none until the site says what plays
+  // ('media:state' below), gone with the page, back after the window is
+  // shown again. In a try, like the others: window setup must never stop the
+  // page from loading.
+  try {
+    thumbar = attachThumbar(mainWindow, {
+      platform: process.platform,
+      makeIcon: (pixels, size) => nativeImage.createFromBitmap(pixels, { width: size, height: size, scaleFactor: 1 }),
+      scaleFactor: () => screen.getPrimaryDisplay().scaleFactor,
+      taskbarTheme: () => (taskbar ? taskbar.theme() : 'dark'),
+    })
+  } catch (error) {
+    console.error('[Main] Failed to wire the taskbar media buttons; continuing without them:', error)
+  }
+
   // Registered WITHOUT a filter, deliberately.
   //
   // A previous version passed `{ urls: [...] }` here to skip the round trip for
@@ -406,6 +427,8 @@ function createWindow(): void {
     mainWindow = null
     fullScreenExit = null
     titleBar = null
+    thumbar?.dispose()
+    thumbar = null
   })
 
   mainWindow.loadURL(START_URL).catch(err => {
@@ -675,6 +698,30 @@ function setupIPC(): void {
 
   ipcMain.handle('update:restart', (event) => (isUpdateCaller(event) && updater ? updater.restartToUpdate() : false))
 
+  // The taskbar preview's media buttons (app/thumbar.ts): what the site's
+  // player shows, three booleans, or null when nothing is loaded. Only the
+  // main window's own page, its top frame, on an allowed origin, the same
+  // checks as the handlers above; anything that is not exactly a state
+  // changes nothing.
+  const isMediaCaller = (event: Electron.IpcMainEvent): boolean =>
+    !!mainWindow &&
+    !mainWindow.isDestroyed() &&
+    event.sender === mainWindow.webContents &&
+    !!event.senderFrame &&
+    event.senderFrame.parent === null &&
+    isOriginAllowed(event.senderFrame?.url, ALLOWED_ORIGINS)
+
+  ipcMain.on(MEDIA_STATE, (event, value: unknown) => {
+    try {
+      if (!isMediaCaller(event)) return
+      const state = parseMediaState(value)
+      if (state === undefined) return
+      thumbar?.setState(state)
+    } catch (error) {
+      console.error('[IPC] Error handling the player state for the taskbar buttons:', error)
+    }
+  })
+
   ipcMain.handle('presence:ping', () => {
     return {
       // Kept for compatibility with older web builds.
@@ -863,6 +910,40 @@ function initializeRPC(): void {
   }
 }
 
+// What the taskbar buttons' glyphs are drawn for (app/thumbar.ts): the
+// taskbar's colours (white glyphs on a dark taskbar, as Spotify's; dark on a
+// light one, where white would not show) and the screen's scale (the glyphs
+// are drawn at Windows' own icon size for it). Windows only: elsewhere this
+// reads nothing. The colours are Windows' own setting, read with reg.exe by
+// its full path, because nativeTheme here always says dark (the window's
+// frame is made dark on purpose, in createWindow). In a try: a taskbar that
+// cannot be watched keeps white glyphs at the first scale.
+function watchTaskbarForThumbar(): void {
+  try {
+    const reg = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'reg.exe')
+    taskbar = watchTaskbar({
+      platform: process.platform,
+      query: (args) =>
+        new Promise<string>((resolve, reject) => {
+          execFile(reg, [...args], { windowsHide: true, timeout: 5000 }, (error, stdout) => (error ? reject(error) : resolve(String(stdout))))
+        }),
+      onThemeChange: (listener) => {
+        nativeTheme.on('updated', listener)
+      },
+      onDisplayChange: (listener) => {
+        screen.on('display-metrics-changed', (_event, _display, changedMetrics) => {
+          if (changedMetrics.includes('scaleFactor')) listener()
+        })
+        screen.on('display-added', listener)
+        screen.on('display-removed', listener)
+      },
+      changed: () => thumbar?.refresh(),
+    })
+  } catch (error) {
+    console.error('[Main] Could not watch the taskbar for its media buttons; they keep their first look:', error)
+  }
+}
+
 // macOS hands sign-in links over as Apple Events, to the running app (never a
 // second instance), and to a starting one before 'ready': listen from the top.
 app.on('open-url', (event, url) => {
@@ -894,6 +975,7 @@ if (!gotTheLock) {
     initializeRPC()
     setupIPC()
     startUpdater()
+    watchTaskbarForThumbar()
 
     const liveUpdater = updater
     createTray(

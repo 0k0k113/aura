@@ -830,6 +830,77 @@ try {
 // Main forgets on the way out of full screen: say it again at every change.
 ipcRenderer.on('window:full-screen-changed', () => sayTyping(true))
 
+// ---------------------------------------------------------------------------
+// Previous, Play/Pause and Next in the taskbar preview, on Windows (1.0.17+;
+// app/thumbar.ts tells the story).
+//
+// The site's player says what it shows (setState: three booleans, or null
+// when nothing is loaded) and hears the buttons (onCommand: 'previous',
+// 'play', 'pause' or 'next'). Main draws the buttons only after the first
+// state, and takes it only from this window's own top frame on an allowed
+// origin. Only on Windows, the one system with these buttons: elsewhere
+// window.unrlMedia does not exist, so the site does nothing for it. Only on
+// an allowed origin, and only those three booleans ever reach main, whatever
+// the page passes; only those four words ever reach the page.
+// ---------------------------------------------------------------------------
+
+const MEDIA_COMMANDS = new Set(['previous', 'play', 'pause', 'next'])
+const mediaListeners = new Set<(command: string) => void>()
+
+ipcRenderer.on('media:command', (_event, command: unknown) => {
+  if (typeof command !== 'string' || !MEDIA_COMMANDS.has(command) || !isCurrentOriginAllowed()) return
+  for (const listener of Array.from(mediaListeners)) {
+    try {
+      listener(command)
+    } catch (error) {
+      console.error('[Media] A taskbar button listener failed:', error)
+    }
+  }
+})
+
+interface MediaState {
+  playing: boolean
+  canPrev: boolean
+  canNext: boolean
+}
+
+/** Three booleans, copied; null for null; undefined for anything else (nothing is sent). */
+function readMediaState(value: unknown): MediaState | null | undefined {
+  if (value === null) return null
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const v = value as { playing?: unknown; canPrev?: unknown; canNext?: unknown }
+  if (typeof v.playing !== 'boolean' || typeof v.canPrev !== 'boolean' || typeof v.canNext !== 'boolean') return undefined
+  return { playing: v.playing, canPrev: v.canPrev, canNext: v.canNext }
+}
+
+const unrlMediaAPI = {
+  /** 1: setState and onCommand exist, and the taskbar preview has Previous, Play/Pause and Next. */
+  version: 1,
+
+  /** What the player shows now: `{ playing, canPrev, canNext }`, or null when nothing is loaded (the buttons go). */
+  setState: (state: unknown): void => {
+    try {
+      if (!isCurrentOriginAllowed()) return
+      const read = readMediaState(state)
+      if (read === undefined) return
+      ipcRenderer.send('media:state', read)
+    } catch (error) {
+      console.error('[Media] Could not send the player state:', error)
+    }
+  },
+
+  /** Calls `callback` with each button pressed: 'previous', 'play', 'pause' or 'next'. Returns the unsubscribe. */
+  onCommand: (callback: (command: string) => void): (() => void) => {
+    if (typeof callback !== 'function' || !isCurrentOriginAllowed()) return () => {}
+    mediaListeners.add(callback)
+    return () => {
+      mediaListeners.delete(callback)
+    }
+  },
+}
+
+if (PLATFORM === 'win32') contextBridge.exposeInMainWorld('unrlMedia', unrlMediaAPI)
+
 // Kept unconditional: one line at load, and it's the first thing to check when
 // someone reports "presence isn't showing up".
 console.log(
@@ -843,5 +914,7 @@ declare global {
     unrlAuth: typeof unrlAuthAPI
     unrlWindow: typeof unrlWindowAPI
     unrlUpdate: typeof unrlUpdateAPI
+    /** Windows only (1.0.17+). */
+    unrlMedia?: typeof unrlMediaAPI
   }
 }

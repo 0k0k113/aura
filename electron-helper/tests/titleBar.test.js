@@ -428,7 +428,8 @@ const frame = () => new Promise((r) => setTimeout(r, 40))
 test('unrlWindow 2: the full-screen trio plus platform, getTitleBar, onTitleBarChange and setTitleBarTheme, nothing else', () => {
   const p = loadPreload()
   try {
-    assert.deepEqual(Object.keys(p.exposed).sort(), ['unrlAuth', 'unrlPresence', 'unrlUpdate', 'unrlWindow'])
+    // On Windows (this loader's platform) 1.0.17 adds unrlMedia, the taskbar's media buttons (tests/thumbar.test.js).
+    assert.deepEqual(Object.keys(p.exposed).sort(), ['unrlAuth', 'unrlMedia', 'unrlPresence', 'unrlUpdate', 'unrlWindow'])
     assert.deepEqual(Object.keys(p.api).sort(), [
       'exitFullScreen',
       'getTitleBar',
