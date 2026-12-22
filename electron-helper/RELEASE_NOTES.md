@@ -6,7 +6,7 @@ track, artist, elapsed time. Nothing shows while you're paused.
 
 **The round icon is back on Windows.** The desktop shortcut, taskbar and Start
 menu show aura as the round black disc with the pink ring again, with nothing
-behind it, instead of a black square. Thanks to ninja.zyrex for asking. The Mac
+behind it, instead of a black square. Thanks to @Zyrex for asking. The Mac
 icon stays as it is.
 
 ## In 1.0.17
