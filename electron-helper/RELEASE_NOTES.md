@@ -2,7 +2,14 @@ Discord Rich Presence for **unreleased.world**. Install it, leave it running,
 and whatever you play on the site shows up on your Discord profile — cover art,
 track, artist, elapsed time. Nothing shows while you're paused.
 
-## What's new in 1.0.17
+## What's new in 1.0.18
+
+**The round icon is back on Windows.** The desktop shortcut, taskbar and Start
+menu show aura as the round black disc with the pink ring again, with nothing
+behind it, instead of a black square. Thanks to @Zyrex for asking. The Mac
+icon stays as it is.
+
+## In 1.0.17
 
 **Play, pause and skip from the taskbar (Windows).** Hover over aura in the
 taskbar and the little preview window now has previous, play/pause and skip
